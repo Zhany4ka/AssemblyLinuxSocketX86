@@ -66,6 +66,10 @@ def _exchange_echo(command, chunks, address, timeout):
                 raise AssertionError(
                     f"Echo program did not finish the exchange within {timeout} seconds"
                 ) from None
+            except ConnectionError as error:
+                raise AssertionError(
+                    f"Connection to the echo program failed: {error}"
+                ) from None
             if echoed != payload:
                 raise AssertionError(f"Expected {payload!r}, received {echoed!r}")
             try:
