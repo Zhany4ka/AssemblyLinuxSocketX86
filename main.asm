@@ -60,6 +60,7 @@ buffer:
     .skip BUFFER_SIZE
 
 .section .text
+.type _start, @function
 .global _start
 _start:
     mov eax, SYS_socket            # socket(AF_INET, SOCK_STREAM, 0)
@@ -148,5 +149,6 @@ _start:
 .exit:
     mov eax, SYS_exit              # exit(status) closes both sockets
     syscall
+.size _start, . - _start
 
 .section .note.GNU-stack,"",@progbits
