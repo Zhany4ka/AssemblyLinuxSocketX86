@@ -4,7 +4,7 @@
 .equ SYS_read, 0
 .equ SYS_socket, 41
 .equ SYS_accept, 43
-.equ SYS_sendto, 44
+.equ SYS_send, 46
 .equ SYS_bind, 49
 .equ SYS_listen, 50
 .equ SYS_setsockopt, 54
@@ -101,13 +101,11 @@ _start:
     lea r15, [rip + buffer]
 
 .send:
-    mov eax, SYS_sendto            # sendto(client, cursor, count, MSG_NOSIGNAL, NULL, 0)
+    mov eax, SYS_send              # send(client, cursor, count, MSG_NOSIGNAL)
     mov edi, r13d
     mov rsi, r15
     mov rdx, r14
     mov r10d, MSG_NOSIGNAL
-    xor r8d, r8d
-    xor r9d, r9d
     syscall
     cmp rax, -EINTR
     je .send
