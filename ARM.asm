@@ -1,3 +1,27 @@
+@ TCP echo server for little-endian ARMv7-A Linux, GNU as unified syntax.
+@
+@ Flow: socket -> setsockopt(SO_REUSEADDR) -> bind 127.0.0.1:4919 -> listen(1)
+@       -> accept one client -> read and echo chunks until EOF -> exit(0).
+@ Any failed socket or I/O syscall exits with status 1.
+@
+@ Linux ARM EABI syscall ABI: the number goes in r7, arguments in r0-r4,
+@ svc #0 traps to the kernel and r0 returns the result. A result in
+@ [-4095, -1] is -errno. There is no libc and no function call here, so the
+@ registers are used directly; r5, r6, r8 and r9 are callee-saved under
+@ AAPCS and carry state across syscalls. accept, read and send retry after
+@ EINTR. socket, setsockopt, bind and listen are setup calls: their errors
+@ are checked, but they are not retried.
+@
+@ Register use:
+@   r9  listening socket
+@   r5  accepted client socket
+@   r6  bytes still to send from the current chunk
+@   r8  cursor into buffer for the bytes still to send
+@
+@ sockaddr_in (16 bytes, little-endian host): sin_family (2), sin_port (2,
+@ big-endian), sin_addr (4 bytes: 127.0.0.1), sin_zero (8). MSG_NOSIGNAL
+@ prevents SIGPIPE when the peer has already closed the connection.
+
 .syntax unified
 .arch armv7-a
 .arm
