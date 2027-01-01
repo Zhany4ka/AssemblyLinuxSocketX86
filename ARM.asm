@@ -64,6 +64,7 @@ buffer:
     .space BUFFER_SIZE
 
 .section .text
+.type _start, %function
 .global _start
 _start:
     mov r0, #AF_INET
@@ -152,6 +153,7 @@ _start:
 .exit:
     mov r7, #SYS_exit             @ exit(status) closes both sockets
     svc #0
+.size _start, . - _start
 
 .ltorg                            @ Keep ldr =symbol literals close to their loads
 
