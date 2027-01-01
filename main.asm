@@ -1,71 +1,108 @@
-section .data
-    listen_port db 0x13, 0x37 ; port number in big endian
+.intel_syntax noprefix
 
-section .text
-    global _start
+.section .rodata
+address:
+    .word 2                        # AF_INET
+    .byte 0x13, 0x37               # port 4919 (network byte order)
+    .byte 127, 0, 0, 1             # loopback
+    .zero 8
+.p2align 2
+enabled:
+    .long 1
 
+.section .bss
+buffer:
+    .skip 1024
+
+.section .text
+.global _start
 _start:
-    ; create a socket
-    mov eax, 41
-    mov ebx, 2
-    mov ecx, 1
-    int 0x80
-    mov [socket], eax
+    mov eax, 41                    # socket(AF_INET, SOCK_STREAM, 0)
+    mov edi, 2
+    mov esi, 1
+    xor edx, edx
+    syscall
+    test rax, rax
+    js .failure
+    mov r12, rax
 
-    ; bind the socket to a port
-    mov eax, 49
-    mov ebx, [socket]
-    mov ecx, sockaddr
+    mov eax, 54                    # setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &enabled, 4)
+    mov edi, r12d
+    mov esi, 1
+    mov edx, 2
+    lea r10, [rip + enabled]
+    mov r8d, 4
+    syscall
+    test rax, rax
+    js .failure
+
+    mov eax, 49                    # bind(server, address, 16)
+    mov edi, r12d
+    lea rsi, [rip + address]
     mov edx, 16
-    int 0x80
+    syscall
+    test rax, rax
+    js .failure
 
-    ; listen for incoming connections
-    mov eax, 50
-    mov ebx, [socket]
-    mov ecx, 5
-    int 0x80
+    mov eax, 50                    # listen(server, 1)
+    mov edi, r12d
+    mov esi, 1
+    syscall
+    test rax, rax
+    js .failure
 
-    ; accept incoming connections
-    mov eax, 43
-    mov ebx, [socket]
-    mov ecx, client_sockaddr
-    mov edx, client_sockaddr_len
-    int 0x80
-    mov [client_socket], eax
+.accept:
+    mov eax, 43                    # accept(server, NULL, NULL)
+    mov edi, r12d
+    xor esi, esi
+    xor edx, edx
+    syscall
+    cmp rax, -4                    # EINTR
+    je .accept
+    test rax, rax
+    js .failure
+    mov r13, rax
 
-    ; read data from the client
-    mov eax, 3
-    mov ebx, [client_socket]
-    mov ecx, buffer
+.read:
+    xor eax, eax                   # read(client, buffer, 1024)
+    mov edi, r13d
+    lea rsi, [rip + buffer]
     mov edx, 1024
-    int 0x80
+    syscall
+    cmp rax, -4
+    je .read
+    test rax, rax
+    js .failure
+    jz .success
+    mov r14, rax                   # Bytes remaining to echo
+    lea r15, [rip + buffer]
 
-    ; write data back to the client
-    mov eax, 4
-    mov ebx, [client_socket]
-    mov ecx, buffer
-    mov edx, eax
-    int 0x80
+.send:
+    mov eax, 44                    # sendto(client, cursor, count, MSG_NOSIGNAL, NULL, 0)
+    mov edi, r13d
+    mov rsi, r15
+    mov rdx, r14
+    mov r10d, 0x4000
+    xor r8d, r8d
+    xor r9d, r9d
+    syscall
+    cmp rax, -4
+    je .send
+    test rax, rax
+    jle .failure
+    add r15, rax
+    sub r14, rax
+    jnz .send
 
-    ; close the client socket
-    mov eax, 6
-    mov ebx, [client_socket]
-    int 0x80
+.success:
+    xor edi, edi
+    jmp .exit
 
-    ; close the main socket
-    mov eax, 6
-    mov ebx, [socket]
-    int 0x80
+.failure:
+    mov edi, 1
 
-    ; exit the program
-    mov eax, 1
-    xor ebx, ebx
-    int 0x80
+.exit:
+    mov eax, 60                    # exit(status) closes both sockets
+    syscall
 
-section .bss
-    socket resd 1
-    client_socket resd 1
-    buffer resb 1024
-    sockaddr resb 16
-    client_sockaddr resb 16
-    client_sockaddr_len resd 1
+.section .note.GNU-stack,"",@progbits
