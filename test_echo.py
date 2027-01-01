@@ -16,6 +16,15 @@ import time
 ADDRESS = ("127.0.0.1", 4919)
 DEFAULT_TIMEOUT = 5.0
 CONNECT_INTERVAL = 0.02
+PAYLOADS = (
+    b"echo\x00\xff\n",   # binary data, including NUL and 0xff
+    b"",                  # empty connection
+    b"x",                 # one byte
+    b"A" * 1024,          # exactly one buffer
+    b"B" * 1025,          # one byte more than one buffer
+    b"I" * 4096,          # several buffers
+)
+CHUNKED_PAYLOAD = (b"first chunk\n", b"second chunk\x00", b"last chunk\n")
 
 
 def connect_when_ready(server, address=ADDRESS, timeout=DEFAULT_TIMEOUT):
@@ -99,8 +108,9 @@ def check_occupied_port(command, address=ADDRESS, timeout=DEFAULT_TIMEOUT):
 def check_all(command, address=ADDRESS, timeout=DEFAULT_TIMEOUT):
     """Run every smoke test against command."""
     check_occupied_port(command, address=address, timeout=timeout)
-    check_echo(command, b"echo\x00\xff\n", address=address, timeout=timeout)
-    check_echo(command, b"", address=address, timeout=timeout)
+    for payload in PAYLOADS:
+        check_echo(command, payload, address=address, timeout=timeout)
+    check_chunked_echo(command, CHUNKED_PAYLOAD, address=address, timeout=timeout)
 
 
 USAGE = "Usage: python3 test_echo.py [--timeout SECONDS] PROGRAM [PROGRAM_ARGS...]"
@@ -149,7 +159,9 @@ def main(argv=None):
     except OSError as error:
         print(f"FAIL: cannot run {args[0]!r}: {error}", file=sys.stderr)
         return 1
-    print("PASS: occupied port, binary echo, and empty connection")
+    print(
+        f"PASS: occupied port, {len(PAYLOADS)} payload shapes, and chunked echo"
+    )
     return 0
 
 
