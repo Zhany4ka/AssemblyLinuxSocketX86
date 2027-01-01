@@ -50,15 +50,22 @@ def _exchange_echo(command, chunks, address, timeout):
     payload = b"".join(chunks)
     with subprocess.Popen(command) as server:
         try:
-            with connect_when_ready(server, address=address, timeout=timeout) as client:
-                client.settimeout(timeout)
-                for index, chunk in enumerate(chunks):
-                    client.sendall(chunk)
-                    if index + 1 < len(chunks):
-                        time.sleep(CONNECT_INTERVAL)
-                client.shutdown(socket.SHUT_WR)
-                with client.makefile("rb") as response:
-                    echoed = response.read()
+            try:
+                with connect_when_ready(
+                    server, address=address, timeout=timeout
+                ) as client:
+                    client.settimeout(timeout)
+                    for index, chunk in enumerate(chunks):
+                        client.sendall(chunk)
+                        if index + 1 < len(chunks):
+                            time.sleep(CONNECT_INTERVAL)
+                    client.shutdown(socket.SHUT_WR)
+                    with client.makefile("rb") as response:
+                        echoed = response.read()
+            except TimeoutError:
+                raise AssertionError(
+                    f"Echo program did not finish the exchange within {timeout} seconds"
+                ) from None
             if echoed != payload:
                 raise AssertionError(f"Expected {payload!r}, received {echoed!r}")
             try:
