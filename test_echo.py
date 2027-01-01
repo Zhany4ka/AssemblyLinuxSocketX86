@@ -2,7 +2,7 @@
 
 Run on Linux (or through an emulator such as qemu-arm or qemu-aarch64):
 
-    python3 test_echo.py PROGRAM [PROGRAM_ARGS...]
+    python3 test_echo.py [--timeout SECONDS] PROGRAM [PROGRAM_ARGS...]
 
 The program under test must bind 127.0.0.1:4919. The tests start it, connect
 as a client, and compare the bytes that come back.
@@ -103,16 +103,46 @@ def check_all(command, address=ADDRESS, timeout=DEFAULT_TIMEOUT):
     check_echo(command, b"", address=address, timeout=timeout)
 
 
-USAGE = "Usage: python3 test_echo.py PROGRAM [PROGRAM_ARGS...]"
+USAGE = "Usage: python3 test_echo.py [--timeout SECONDS] PROGRAM [PROGRAM_ARGS...]"
+
+
+def parse_timeout(args):
+    """Pop an optional leading --timeout option; return (timeout, program args)."""
+    timeout = DEFAULT_TIMEOUT
+    args = list(args)
+    while args:
+        option = args[0]
+        if option == "--timeout":
+            if len(args) < 2:
+                raise ValueError("--timeout requires a value")
+            value = args[1]
+            del args[:2]
+        elif option.startswith("--timeout="):
+            value = option.partition("=")[2]
+            del args[0]
+        else:
+            break
+        try:
+            timeout = float(value)
+        except ValueError:
+            raise ValueError(f"invalid timeout {value!r}") from None
+        if not timeout > 0:
+            raise ValueError(f"timeout must be positive, got {value!r}")
+    return timeout, args
 
 
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        timeout, args = parse_timeout(args)
+    except ValueError as error:
+        print(f"{USAGE}\n{error}", file=sys.stderr)
+        return 2
     if not args:
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        check_all(args)
+        check_all(args, timeout=timeout)
     except AssertionError as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
