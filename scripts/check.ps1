@@ -18,7 +18,7 @@ Python 3.8+ interpreter (default: the PYTHON environment variable, then
 "python3" from PATH; pass "python" on Windows if that is the only name).
 
 .EXAMPLE
-pwsh -File scripts/check.ps1 -Zig C:\tools\zig\zig.exe -Python python
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1 -Zig .\tools\zig.exe -Python python
 #>
 [CmdletBinding()]
 param(
