@@ -1,58 +1,127 @@
+"""Black-box smoke tests for the assembly echo servers.
+
+Run on Linux (or through an emulator such as qemu-arm or qemu-aarch64):
+
+    python3 test_echo.py PROGRAM [PROGRAM_ARGS...]
+
+The program under test must bind 127.0.0.1:4919. The tests start it, connect
+as a client, and compare the bytes that come back.
+"""
+
 import socket
 import subprocess
 import sys
 import time
 
-
 ADDRESS = ("127.0.0.1", 4919)
+DEFAULT_TIMEOUT = 5.0
+CONNECT_INTERVAL = 0.02
 
 
-def connect_when_ready(server):
-    deadline = time.monotonic() + 5
+def connect_when_ready(server, address=ADDRESS, timeout=DEFAULT_TIMEOUT):
+    """Connect to address, polling until the echo program accepts or exits."""
+    deadline = time.monotonic() + timeout
+    last_error = None
     while time.monotonic() < deadline:
         if server.poll() is not None:
-            raise AssertionError(f"Echo program exited before connecting: {server.returncode}")
+            raise AssertionError(
+                f"Echo program exited before connecting: {server.returncode}"
+            )
         try:
-            return socket.create_connection(ADDRESS, timeout=0.2)
-        except ConnectionRefusedError:
-            time.sleep(0.02)
-    raise AssertionError(f"Echo program did not listen on {ADDRESS}")
+            return socket.create_connection(address, timeout=0.2)
+        except (ConnectionRefusedError, ConnectionResetError, TimeoutError) as error:
+            last_error = error
+            time.sleep(CONNECT_INTERVAL)
+    detail = f" (last error: {last_error})" if last_error is not None else ""
+    raise AssertionError(f"Echo program did not listen on {address}{detail}")
 
 
-def check_echo(command, payload):
+def _exchange_echo(command, chunks, address, timeout):
+    """Start the echo program, send chunks, and require an exact echo."""
+    payload = b"".join(chunks)
     with subprocess.Popen(command) as server:
         try:
-            with connect_when_ready(server) as client:
-                client.settimeout(5)
-                client.sendall(payload)
+            with connect_when_ready(server, address=address, timeout=timeout) as client:
+                client.settimeout(timeout)
+                for index, chunk in enumerate(chunks):
+                    client.sendall(chunk)
+                    if index + 1 < len(chunks):
+                        time.sleep(CONNECT_INTERVAL)
                 client.shutdown(socket.SHUT_WR)
                 with client.makefile("rb") as response:
                     echoed = response.read()
             if echoed != payload:
                 raise AssertionError(f"Expected {payload!r}, received {echoed!r}")
-            if server.wait(timeout=5) != 0:
-                raise AssertionError(f"Echo program exited with {server.returncode}")
+            try:
+                status = server.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                raise AssertionError(
+                    f"Echo program did not exit within {timeout} seconds "
+                    "after the connection closed"
+                ) from None
+            if status != 0:
+                raise AssertionError(f"Echo program exited with {status}")
         finally:
             if server.poll() is None:
                 server.kill()
+            server.wait()
 
 
-def check_occupied_port(command):
-    with socket.socket() as occupied:
+def check_echo(command, payload, address=ADDRESS, timeout=DEFAULT_TIMEOUT):
+    """Send payload in one write and require the program to echo it exactly."""
+    _exchange_echo(command, [payload], address, timeout)
+
+
+def check_chunked_echo(command, chunks, address=ADDRESS, timeout=DEFAULT_TIMEOUT):
+    """Send chunks with pauses so the program has to read more than once."""
+    _exchange_echo(command, list(chunks), address, timeout)
+
+
+def check_occupied_port(command, address=ADDRESS, timeout=DEFAULT_TIMEOUT):
+    """Require exit status 1 when another socket already listens on address."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:
         occupied.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        occupied.bind(ADDRESS)
+        occupied.bind(address)
         occupied.listen()
-        result = subprocess.run(command, timeout=5, check=False)
+        try:
+            result = subprocess.run(command, timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            raise AssertionError(
+                f"Echo program did not exit within {timeout} seconds "
+                f"while {address} was occupied"
+            ) from None
         if result.returncode != 1:
-            raise AssertionError(f"Expected exit status 1 for occupied port, got {result.returncode}")
+            raise AssertionError(
+                f"Expected exit status 1 for occupied port, got {result.returncode}"
+            )
+
+
+def check_all(command, address=ADDRESS, timeout=DEFAULT_TIMEOUT):
+    """Run every smoke test against command."""
+    check_occupied_port(command, address=address, timeout=timeout)
+    check_echo(command, b"echo\x00\xff\n", address=address, timeout=timeout)
+    check_echo(command, b"", address=address, timeout=timeout)
+
+
+USAGE = "Usage: python3 test_echo.py PROGRAM [PROGRAM_ARGS...]"
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        print(USAGE, file=sys.stderr)
+        return 2
+    try:
+        check_all(args)
+    except AssertionError as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"FAIL: cannot run {args[0]!r}: {error}", file=sys.stderr)
+        return 1
+    print("PASS: occupied port, binary echo, and empty connection")
+    return 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        raise SystemExit("Usage: python3 test_echo.py PROGRAM [PROGRAM_ARGS...]")
-
-    server_command = sys.argv[1:]
-    check_occupied_port(server_command)
-    check_echo(server_command, b"echo\x00\xff\n")
-    check_echo(server_command, b"")
-    print("PASS: occupied port, binary echo, and empty connection")
+    raise SystemExit(main())
