@@ -1,42 +1,65 @@
 .intel_syntax noprefix
 
+# Linux x86-64 syscall numbers (asm-generic/unistd.h).
+.equ SYS_read, 0
+.equ SYS_socket, 41
+.equ SYS_accept, 43
+.equ SYS_sendto, 44
+.equ SYS_bind, 49
+.equ SYS_listen, 50
+.equ SYS_setsockopt, 54
+.equ SYS_exit, 60
+
+# Socket constants shared by the examples.
+.equ AF_INET, 2
+.equ SOCK_STREAM, 1
+.equ SOL_SOCKET, 1
+.equ SO_REUSEADDR, 2
+.equ MSG_NOSIGNAL, 0x4000
+.equ EINTR, 4
+
+# Program configuration.
+.equ LISTEN_PORT, 4919
+.equ BUFFER_SIZE, 1024
+
 .section .rodata
+.balign 4
 address:
-    .word 2                        # AF_INET
-    .byte 0x13, 0x37               # port 4919 (network byte order)
+    .short AF_INET
+    .byte LISTEN_PORT >> 8, LISTEN_PORT & 0xff   # network byte order
     .byte 127, 0, 0, 1             # loopback
-    .zero 8
+    .zero 8                        # sin_zero
 .p2align 2
 enabled:
     .long 1
 
 .section .bss
 buffer:
-    .skip 1024
+    .skip BUFFER_SIZE
 
 .section .text
 .global _start
 _start:
-    mov eax, 41                    # socket(AF_INET, SOCK_STREAM, 0)
-    mov edi, 2
-    mov esi, 1
+    mov eax, SYS_socket            # socket(AF_INET, SOCK_STREAM, 0)
+    mov edi, AF_INET
+    mov esi, SOCK_STREAM
     xor edx, edx
     syscall
     test rax, rax
     js .failure
     mov r12, rax
 
-    mov eax, 54                    # setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &enabled, 4)
+    mov eax, SYS_setsockopt        # setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &enabled, 4)
     mov edi, r12d
-    mov esi, 1
-    mov edx, 2
+    mov esi, SOL_SOCKET
+    mov edx, SO_REUSEADDR
     lea r10, [rip + enabled]
     mov r8d, 4
     syscall
     test rax, rax
     js .failure
 
-    mov eax, 49                    # bind(server, address, 16)
+    mov eax, SYS_bind              # bind(server, address, 16)
     mov edi, r12d
     lea rsi, [rip + address]
     mov edx, 16
@@ -44,7 +67,7 @@ _start:
     test rax, rax
     js .failure
 
-    mov eax, 50                    # listen(server, 1)
+    mov eax, SYS_listen            # listen(server, 1)
     mov edi, r12d
     mov esi, 1
     syscall
@@ -52,24 +75,24 @@ _start:
     js .failure
 
 .accept:
-    mov eax, 43                    # accept(server, NULL, NULL)
+    mov eax, SYS_accept            # accept(server, NULL, NULL)
     mov edi, r12d
     xor esi, esi
     xor edx, edx
     syscall
-    cmp rax, -4                    # EINTR
+    cmp rax, -EINTR
     je .accept
     test rax, rax
     js .failure
     mov r13, rax
 
 .read:
-    xor eax, eax                   # read(client, buffer, 1024)
+    mov eax, SYS_read              # read(client, buffer, BUFFER_SIZE)
     mov edi, r13d
     lea rsi, [rip + buffer]
-    mov edx, 1024
+    mov edx, BUFFER_SIZE
     syscall
-    cmp rax, -4
+    cmp rax, -EINTR
     je .read
     test rax, rax
     js .failure
@@ -78,15 +101,15 @@ _start:
     lea r15, [rip + buffer]
 
 .send:
-    mov eax, 44                    # sendto(client, cursor, count, MSG_NOSIGNAL, NULL, 0)
+    mov eax, SYS_sendto            # sendto(client, cursor, count, MSG_NOSIGNAL, NULL, 0)
     mov edi, r13d
     mov rsi, r15
     mov rdx, r14
-    mov r10d, 0x4000
+    mov r10d, MSG_NOSIGNAL
     xor r8d, r8d
     xor r9d, r9d
     syscall
-    cmp rax, -4
+    cmp rax, -EINTR
     je .send
     test rax, rax
     jle .failure
@@ -103,7 +126,7 @@ _start:
     mov edi, 1
 
 .exit:
-    mov eax, 60                    # exit(status) closes both sockets
+    mov eax, SYS_exit              # exit(status) closes both sockets
     syscall
 
 .section .note.GNU-stack,"",@progbits
