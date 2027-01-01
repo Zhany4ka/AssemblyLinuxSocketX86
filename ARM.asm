@@ -76,8 +76,8 @@ _start:
     beq .read
     cmp r0, #0
     bmi .failure
-    beq .success
-    mov r6, r0                    @ Bytes remaining to echo
+    beq .success                  @ EOF: the client closed its write side
+    mov r6, r0                    @ Bytes remaining in this chunk
     ldr r8, =buffer
 
 .send:
@@ -94,6 +94,7 @@ _start:
     add r8, r8, r0
     subs r6, r6, r0
     bne .send
+    b .read                       @ Echo the next chunk until EOF
 
 .success:
     mov r0, #0
