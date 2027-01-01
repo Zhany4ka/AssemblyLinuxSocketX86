@@ -1,3 +1,25 @@
+# TCP echo server for Linux x86-64 for GNU as in Intel syntax.
+#
+# Flow: socket -> setsockopt(SO_REUSEADDR) -> bind 127.0.0.1:4919 -> listen(1)
+#       -> accept one client -> read and echo chunks until EOF -> exit(0).
+# Any failed socket or I/O syscall exits with status 1.
+#
+# Linux x86-64 syscall ABI: number in rax, arguments in rdi, rsi, rdx, r10,
+# r8 and r9, result in rax. A result in [-4095, -1] is -errno. The kernel
+# preserves r12-r15 across syscalls, so they hold the sockets and chunk state.
+# accept, read and send retry after EINTR. socket, setsockopt, bind and
+# listen are setup calls: their errors are checked, but they are not retried.
+#
+# Register use:
+#   r12  listening socket
+#   r13  accepted client socket
+#   r14  bytes still to send from the current chunk
+#   r15  cursor into buffer for the bytes still to send
+#
+# sockaddr_in (16 bytes, little-endian host): sin_family (2), sin_port (2,
+# big-endian), sin_addr (4 bytes: 127.0.0.1), sin_zero (8). MSG_NOSIGNAL
+# prevents SIGPIPE when the peer has already closed the connection.
+
 .intel_syntax noprefix
 
 # Linux x86-64 syscall numbers (asm-generic/unistd.h).
