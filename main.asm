@@ -73,8 +73,8 @@ _start:
     je .read
     test rax, rax
     js .failure
-    jz .success
-    mov r14, rax                   # Bytes remaining to echo
+    jz .success                    # EOF: the client closed its write side
+    mov r14, rax                   # Bytes remaining in this chunk
     lea r15, [rip + buffer]
 
 .send:
@@ -93,6 +93,7 @@ _start:
     add r15, rax
     sub r14, rax
     jnz .send
+    jmp .read                      # Echo the next chunk until EOF
 
 .success:
     xor edi, edi
