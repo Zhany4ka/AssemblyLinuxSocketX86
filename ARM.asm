@@ -129,4 +129,6 @@ _start:
     mov r7, #SYS_exit             @ exit(status) closes both sockets
     svc #0
 
+.ltorg                            @ Keep ldr =symbol literals close to their loads
+
 .section .note.GNU-stack,"",%progbits
